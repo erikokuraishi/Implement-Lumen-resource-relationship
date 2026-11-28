@@ -4,12 +4,37 @@ namespace App\Http\Controllers;
 
 use App\Models\Post;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Gate;
 
 class PostsController extends Controller
 {
+    private function unauthorized()
+    {
+        return response()->json([
+            'success' => false,
+            'status'  => 403,
+            'message' => 'You are unauthorized'
+        ], 403);
+    }
+
+    // GET /posts  (Read all)
     public function index(Request $request)
     {
-        $posts = Post::OrderBy("id", "DESC")->paginate(2)->toArray();
+        // authorization
+        if (Gate::denies('read-post')) {
+            return $this->unauthorized();
+        }
+
+        if (Auth::user()->role === 'admin') {
+            // admin: semua post
+            $posts = Post::OrderBy("id", "DESC")->paginate(2)->toArray();
+        } else {
+            // editor: hanya post milik user yang login
+            $posts = Post::Where(['user_id' => Auth::user()->id])
+                ->OrderBy("id", "DESC")->paginate(2)->toArray();
+        }
+        // authorization end
 
         $response = [
             "total_count" => $posts["total"],
@@ -24,27 +49,39 @@ class PostsController extends Controller
         return response()->json($response, 200);
     }
 
+    // POST /posts  (Create) - Tantangan 1
     public function store(Request $request)
     {
+        // authorization
+        if (Gate::denies('create-post')) {
+            return $this->unauthorized();
+        }
+
         $input = $request->all();
 
         $validationRules = [
             'title'   => 'required|min:5',
             'content' => 'required|min:10',
             'status'  => 'required|in:draft,published',
-            'user_id' => 'required|exists:users,id'
         ];
 
         $validator = \Validator::make($input, $validationRules);
 
         if ($validator->fails()) {
             return response()->json($validator->errors(), 400);
-    }
+        }
 
-        $post = Post::create($input);
+        $post = Post::create([
+            'title'   => $input['title'],
+            'content' => $input['content'],
+            'status'  => $input['status'],
+            'user_id' => Auth::user()->id, // pemilik = user yang login
+        ]);
+
         return response()->json($post, 200);
     }
 
+    // GET /post/{id}  (Read detail) - Tantangan 2
     public function show($id)
     {
         $post = Post::find($id);
@@ -53,9 +90,15 @@ class PostsController extends Controller
             abort(404);
         }
 
+        // authorization
+        if (Gate::denies('detail-post', $post)) {
+            return $this->unauthorized();
+        }
+
         return response()->json($post, 200);
     }
 
+    // PUT /post/{id}  (Update)
     public function update(Request $request, $id)
     {
         $input = $request->all();
@@ -65,11 +108,16 @@ class PostsController extends Controller
         if (!$post) {
             abort(404);
         }
+
+        // authorization
+        if (Gate::denies('update-post', $post)) {
+            return $this->unauthorized();
+        }
+
         $validationRules = [
             'title'   => 'required|min:5',
             'content' => 'required|min:10',
             'status'  => 'required|in:draft,published',
-            'user_id' => 'required|exists:users,id'
         ];
 
         $validator = \Validator::make($input, $validationRules);
@@ -78,18 +126,29 @@ class PostsController extends Controller
             return response()->json($validator->errors(), 400);
         }
 
-        $post->fill($input);
+        // user_id sengaja tidak ikut diubah (pemilik post tetap)
+        $post->fill([
+            'title'   => $input['title'],
+            'content' => $input['content'],
+            'status'  => $input['status'],
+        ]);
         $post->save();
 
         return response()->json($post, 200);
     }
 
+    // DELETE /post/{id}  (Delete) - Tantangan 3
     public function destroy($id)
     {
         $post = Post::find($id);
 
         if (!$post) {
             abort(404);
+        }
+
+        // authorization
+        if (Gate::denies('delete-post', $post)) {
+            return $this->unauthorized();
         }
 
         $post->delete();
