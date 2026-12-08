@@ -28,10 +28,10 @@ class PostsController extends Controller
 
         if (Auth::user()->role === 'admin') {
             // admin: semua post
-            $posts = Post::OrderBy("id", "DESC")->paginate(2)->toArray();
+            $posts = Post::with('user:id,name')->OrderBy("id", "DESC")->paginate(2)->toArray();
         } else {
             // editor: hanya post milik user yang login
-            $posts = Post::Where(['user_id' => Auth::user()->id])
+            $posts = Post::with('user:id,name')->Where(['user_id' => Auth::user()->id])
                 ->OrderBy("id", "DESC")->paginate(2)->toArray();
         }
         // authorization end
@@ -63,6 +63,7 @@ class PostsController extends Controller
             'title'   => 'required|min:5',
             'content' => 'required|min:10',
             'status'  => 'required|in:draft,published',
+            'image'   => 'nullable|image|mimes:jpeg,jpg,png,gif|max:2048',
         ];
 
         $validator = \Validator::make($input, $validationRules);
@@ -77,6 +78,12 @@ class PostsController extends Controller
             'status'  => $input['status'],
             'user_id' => Auth::user()->id, // pemilik = user yang login
         ]);
+
+        // jika ada image yang diupload
+        if ($request->hasFile('image')) {
+            $post->image = $this->saveImage($request->file('image'), $post);
+            $post->save();
+        }
 
         return response()->json($post, 200);
     }
@@ -94,6 +101,8 @@ class PostsController extends Controller
         if (Gate::denies('detail-post', $post)) {
             return $this->unauthorized();
         }
+
+        $post->load('user:id,name');
 
         return response()->json($post, 200);
     }
@@ -155,5 +164,68 @@ class PostsController extends Controller
         $message = ['message' => 'deleted successfully', 'post_id' => $id];
 
         return response()->json($message, 200);
+    }
+
+    // POST /post/{id}/image  (upload / ganti image post) - Tantangan 1
+    public function uploadImage(Request $request, $id)
+    {
+        $post = Post::find($id);
+
+        if (!$post) {
+            abort(404);
+        }
+
+        // authorization (sama seperti update)
+        if (Gate::denies('update-post', $post)) {
+            return $this->unauthorized();
+        }
+
+        $validator = \Validator::make($request->all(), [
+            'image' => 'required|image|mimes:jpeg,jpg,png,gif|max:2048',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json($validator->errors(), 400);
+        }
+
+        // hapus image lama
+        if ($post->image) {
+            $old = storage_path('uploads/image_post') . '/' . $post->image;
+            if (file_exists($old)) {
+                unlink($old);
+            }
+        }
+
+        $post->image = $this->saveImage($request->file('image'), $post);
+        $post->save();
+
+        return response()->json($post, 200);
+    }
+
+    // GET /post/image/{imageName}  (tanpa login) - Tantangan 2
+    public function image($imageName)
+    {
+        $imagePath = storage_path('uploads/image_post') . '/' . basename($imageName);
+
+        if (file_exists($imagePath)) {
+            $file = file_get_contents($imagePath);
+            $mime = function_exists('mime_content_type') ? mime_content_type($imagePath) : 'image/jpeg';
+
+            return response($file, 200)->header('Content-Type', $mime);
+        }
+
+        return response()->json(array(
+            "message" => "Image not found"
+        ), 401);
+    }
+
+    // simpan file image post, return nama file: post_{id}_{waktu}.{ext}
+    private function saveImage($file, $post)
+    {
+        $extension = $file->guessExtension() ?: 'jpg';
+        $imageName = 'post_' . $post->id . '_' . time() . '.' . $extension;
+        $file->move(storage_path('uploads/image_post'), $imageName);
+
+        return $imageName;
     }
 }

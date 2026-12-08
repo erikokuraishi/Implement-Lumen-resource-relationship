@@ -16,6 +16,13 @@ $router->group(['prefix' => 'auth'], function () use ($router) {
 $router->get('/public/posts', 'Public\PostsController@index');
 $router->get('/public/post/{id}', 'Public\PostsController@show');
 $router->post('/public/posts', 'Public\PostsController@create');
+$router->get('/public/post/{id}/comments', 'Public\PostsController@comments');
+$router->get('/public/user/{id}', 'Public\PostsController@user');
+
+// Profile & Post image (tanpa login)
+$router->get('/profile/{userId}', 'ProfilesController@show');
+$router->get('/profile/image/{imageName}', 'ProfilesController@image');
+$router->get('/post/image/{imageName}', 'PostsController@image');
 
 // Product
 $router->get('/products', 'ProductsController@index');
@@ -34,6 +41,16 @@ $router->group(['middleware' => ['auth']], function () use ($router) {
     $router->get('/post/{id}', 'PostsController@show');
     $router->put('/post/{id}', 'PostsController@update');
     $router->delete('/post/{id}', 'PostsController@destroy');
+
+    // Comment (relationship user & post)
+    $router->get('/post/{id}/comments', 'CommentsController@index');
+    $router->post('/post/{id}/comments', 'CommentsController@store');
+
+    // Upload image post (tantangan)
+    $router->post('/post/{id}/image', 'PostsController@uploadImage');
+
+    // Profile (one to one dengan user): create & update + upload image
+    $router->post('/profiles', 'ProfilesController@store');
 
     // Notes
     $router->get('/notes', 'NotesController@index');
